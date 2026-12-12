@@ -1,0 +1,25 @@
+---
+import { getCollection, getEntry, render } from 'astro:content';
+import TerminalLayout from '../components/TerminalLayout.astro';
+import TerminalPage from '../components/TerminalPage.astro';
+
+const homePage = await getEntry('pages', 'index');
+
+if (!homePage) {
+	throw new Error('Missing src/content/pages/index.md');
+}
+
+const pages = await getCollection('pages');
+const { Content } = await render(homePage);
+---
+
+<TerminalLayout
+	currentPage={homePage.id}
+	description={homePage.data.description}
+	pages={pages}
+	title={homePage.data.title}
+>
+	<TerminalPage command={homePage.data.command}>
+		<Content />
+	</TerminalPage>
+</TerminalLayout>

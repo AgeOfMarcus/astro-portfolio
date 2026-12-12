@@ -1,0 +1,29 @@
+---
+import { getCollection, render } from 'astro:content';
+import TerminalLayout from '../components/TerminalLayout.astro';
+import TerminalPage from '../components/TerminalPage.astro';
+
+export async function getStaticPaths() {
+	const pages = await getCollection('pages');
+	const contentPages = pages.filter((page) => page.id !== 'index');
+
+	return contentPages.map((page) => ({
+		params: { slug: page.id },
+		props: { page, pages },
+	}));
+}
+
+const { page, pages } = Astro.props;
+const { Content } = await render(page);
+---
+
+<TerminalLayout
+	currentPage={page.id}
+	description={page.data.description}
+	pages={pages}
+	title={page.data.title}
+>
+	<TerminalPage command={page.data.command}>
+		<Content />
+	</TerminalPage>
+</TerminalLayout>

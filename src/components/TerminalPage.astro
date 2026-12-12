@@ -1,0 +1,21 @@
+---
+interface Props {
+	command: string;
+}
+
+const { command } = Astro.props;
+const typingDuration = `${Math.max(command.length * 0.035, 0.6)}s`;
+---
+
+<section
+	class="command-group"
+	style={`--typing-duration: ${typingDuration}; --command-width: ${command.length}ch; --command-length: ${command.length}`}
+>
+	<div class="prompt">
+		<span class="prompt-symbol" aria-hidden="true">❯</span>
+		<span class="typing">{command}</span>
+	</div>
+	<div class="output">
+		<slot />
+	</div>
+</section>

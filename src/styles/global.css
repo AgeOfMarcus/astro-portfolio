@@ -1,0 +1,290 @@
+:root {
+	color-scheme: dark;
+	font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+	font-synthesis: none;
+	text-rendering: optimizeLegibility;
+	--window-bg: #1a1a1a;
+	--tab-bg: #2d2d2d;
+	--tab-active: #333;
+	--border-color: #444;
+	--text-color: #f2f2f2;
+	--muted-color: #a7a7a7;
+	--link-color: #58a6ff;
+	--code-bg: #2d2d2d;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html {
+	min-width: 320px;
+	min-height: 100%;
+	background: #2b2b2b;
+}
+
+body {
+	min-height: 100vh;
+	margin: 0;
+	padding: 4vh 5vw;
+	display: grid;
+	place-items: center;
+	color: var(--text-color);
+}
+
+a {
+	color: var(--link-color);
+	text-decoration: none;
+}
+
+a:hover {
+	text-decoration: underline;
+}
+
+.terminal-window {
+	display: flex;
+	flex-direction: column;
+	width: min(100%, 1200px);
+	height: min(84vh, 900px);
+	min-height: 400px;
+	overflow: hidden;
+	background: var(--window-bg);
+	border: 1px solid var(--border-color);
+	border-radius: 8px;
+	box-shadow: 0 16px 48px rgb(0 0 0 / 35%);
+}
+
+.tab-bar {
+	display: flex;
+	flex: 0 0 auto;
+	gap: 4px;
+	overflow-x: auto;
+	padding: 8px 8px 0;
+	background: var(--tab-bg);
+	border-bottom: 1px solid var(--border-color);
+	scrollbar-width: thin;
+}
+
+.tab {
+	display: inline-flex;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: 8px;
+	padding: 9px 14px;
+	color: var(--text-color);
+	background: var(--tab-bg);
+	border: 1px solid var(--border-color);
+	border-bottom: 0;
+	border-radius: 6px 6px 0 0;
+}
+
+.tab:hover {
+	text-decoration: none;
+	background: #383838;
+}
+
+.tab.active {
+	background: var(--tab-active);
+}
+
+.tab-icon {
+	font-size: 0.95em;
+}
+
+.terminal-content {
+	flex: 1;
+	overflow: auto;
+	padding: 24px clamp(16px, 3vw, 36px);
+	scrollbar-color: #555 var(--window-bg);
+}
+
+.command-group {
+	margin-bottom: 26px;
+}
+
+.prompt {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	margin-bottom: 12px;
+	font-family: Consolas, "Courier New", monospace;
+}
+
+.prompt-symbol {
+	flex: 0 0 auto;
+	color: #00e000;
+}
+
+.typing {
+	display: inline-block;
+	width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	animation: terminal-type var(--typing-duration) steps(var(--command-length), end) forwards;
+}
+
+.output {
+	line-height: 1.65;
+	animation: terminal-reveal 250ms ease both;
+	animation-delay: var(--typing-duration);
+}
+
+.output > :first-child {
+	margin-top: 0;
+}
+
+.output > :last-child {
+	margin-bottom: 0;
+}
+
+.output h1,
+.output h2,
+.output h3 {
+	line-height: 1.3;
+}
+
+.output h1 {
+	font-size: clamp(1.5rem, 3vw, 2rem);
+}
+
+.output h2 {
+	margin-top: 1.8em;
+	font-size: 1.35rem;
+}
+
+.output p,
+.output ul,
+.output ol {
+	max-width: 80ch;
+}
+
+.output li + li {
+	margin-top: 0.3em;
+}
+
+.output img,
+.output video {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	margin: 20px 0;
+	border: 1px solid var(--border-color);
+	border-radius: 4px;
+}
+
+.output video {
+	width: 100%;
+}
+
+.output pre {
+	max-width: 100%;
+	overflow: auto;
+	padding: 16px;
+	background: var(--code-bg);
+	border: 1px solid #3b3b3b;
+	border-radius: 5px;
+	line-height: 1.5;
+	tab-size: 4;
+}
+
+.output code {
+	font-family: Consolas, "Courier New", monospace;
+}
+
+.output :not(pre) > code {
+	padding: 0.12em 0.35em;
+	background: var(--code-bg);
+	border-radius: 3px;
+}
+
+.profile-section {
+	display: flex;
+	align-items: center;
+	gap: 20px;
+	flex-wrap: wrap;
+	margin: 10px 0;
+}
+
+.profile-section p {
+	margin: 0;
+}
+
+.profile-image {
+	width: 100px;
+	height: 100px;
+	object-fit: cover;
+	border: 2px solid var(--border-color);
+	border-radius: 50%;
+}
+
+.name {
+	color: #b478ed;
+}
+
+.current-prompt {
+	margin: 24px 0 0;
+}
+
+.waiting {
+	animation: terminal-blink 1s step-end infinite;
+}
+
+@keyframes terminal-type {
+	to {
+		width: var(--command-width);
+	}
+}
+
+@keyframes terminal-reveal {
+	from {
+		opacity: 0;
+	}
+
+	to {
+		opacity: 1;
+	}
+}
+
+@keyframes terminal-blink {
+	50% {
+		opacity: 0;
+	}
+}
+
+@media (max-width: 600px) {
+	body {
+		padding: 12px;
+	}
+
+	.terminal-window {
+		height: calc(100vh - 24px);
+		min-height: 360px;
+		border-radius: 6px;
+	}
+
+	.tab {
+		gap: 6px;
+		padding: 8px 10px;
+	}
+
+	.terminal-content {
+		padding: 20px 16px;
+	}
+
+	.profile-section {
+		align-items: flex-start;
+		flex-direction: column;
+		gap: 12px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		scroll-behavior: auto !important;
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		animation-delay: 0ms !important;
+	}
+}
