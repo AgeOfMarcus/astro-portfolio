@@ -4,7 +4,7 @@ navLabel: hello-world
 icon: "📝"
 command: cat hello-world.md
 description: "Obfuscating hello world: a complicated one-line Python program."
-order: 4
+order: 5
 ---
 
 # Obfuscating `hello world`
