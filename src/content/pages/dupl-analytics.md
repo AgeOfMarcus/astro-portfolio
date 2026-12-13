@@ -4,7 +4,7 @@ navLabel: dupl-analytics
 icon: "📈"
 command: curl analytics.dupl.repl.co/legacy
 description: Simple and non-invasive analytics - from scratch.
-order: 4
+order: 3
 ---
 
 # [dupl analytics](https://analytics.marcusj.org)
