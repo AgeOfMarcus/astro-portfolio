@@ -41,8 +41,15 @@ navigation tabs; use its Back tab to return to the portfolio. It runs
 [copy.sh/v86](https://github.com/copy/v86) with
 [ghostty-web](https://github.com/coder/ghostty-web). The v86 runtime, BIOS, and
 Alpine filesystem assets are stored in `public/v86/` and must be included in
-static deployments. The Save and Load tabs store a compressed snapshot in
-browser IndexedDB for that site; clearing the browser's site data removes it.
+static deployments. The VM restores a compatible saved snapshot automatically.
+Save replaces all older snapshots, while Reset starts fresh without changing
+the saved snapshot. Snapshots are compressed in browser IndexedDB for that
+site; clearing the browser's site data removes them. The VM updates
+`/root/networking.sh` at startup to load the VirtIO driver and request a DHCP
+lease and attempts to make it executable; run it with `sh /root/networking.sh`
+or make it executable with `chmod +x /root/networking.sh`.
+The VM uses v86's public WebSocket relay for networking; avoid entering
+sensitive credentials in the guest.
 
 ## Run locally
 

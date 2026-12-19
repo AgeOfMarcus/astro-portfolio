@@ -17,13 +17,24 @@
 			event: 'download-error',
 			listener: (details: { file_name: string }) => void,
 		): void;
+		add_listener(event: 'serial0-output-byte', listener: (byte: number) => void): void;
+		remove_listener(event: 'serial0-output-byte', listener: (byte: number) => void): void;
+		create_file(file: string, data: Uint8Array): Promise<void>;
+		serial0_send(data: string): void;
 		run(): Promise<void>;
 		save_state(): Promise<ArrayBuffer>;
 		stop(): Promise<void>;
+		destroy(): Promise<void>;
 		restore_state(state: ArrayBuffer): Promise<void>;
 	}
 
 	interface StoredState {
+		version: 2;
+		configuration: 'alpine-virtio-relay-v1';
+		compressedState: ArrayBuffer;
+	}
+
+	interface LegacyNetworkedState {
 		version: 1;
 		compressedState: ArrayBuffer;
 	}
@@ -36,7 +47,9 @@
 		disable_mouse: boolean;
 		disable_speaker: boolean;
 		filesystem: { basefs: string; baseurl: string };
+		initial_state?: { buffer: ArrayBuffer };
 		memory_size: number;
+		net_device: { relay_url: string; type: 'virtio' };
 		serial_console: {
 			container: HTMLElement;
 			type: 'xtermjs';
@@ -56,13 +69,23 @@
 	const screen = document.querySelector<HTMLElement>('#alpine-terminal-screen');
 	const saveButton = document.querySelector<HTMLButtonElement>('#save-alpine-state');
 	const loadButton = document.querySelector<HTMLButtonElement>('#load-alpine-state');
+	const resetButton = document.querySelector<HTMLButtonElement>('#reset-alpine-state');
 	const stateDatabaseName = 'astro-alpine-terminal';
 	const stateStoreName = 'states';
 	const stateKey = 'latest';
+	const legacyNetworkedStateKey = 'latest-virtio-networked';
+	const stateConfiguration = 'alpine-virtio-relay-v1';
+	const networkingScript = [
+		'#!/bin/sh',
+		'hwclock -s',
+		'modprobe virtio_net && udhcpc -q -i eth0',
+		'',
+	].join('\n');
 
 	let emulator: Emulator | undefined;
 	let emulatorReady = false;
 	let hasSavedState = false;
+	let incompatibleSavedStateFound = false;
 	let stateOperationInProgress = false;
 	let storageError: string | undefined;
 	let stateDatabasePromise: Promise<IDBDatabase> | undefined;
@@ -72,6 +95,19 @@
 	}
 
 	function isStoredState(value: unknown): value is StoredState {
+		return (
+			typeof value === 'object' &&
+			value !== null &&
+			'version' in value &&
+			value.version === 2 &&
+			'configuration' in value &&
+			value.configuration === stateConfiguration &&
+			'compressedState' in value &&
+			value.compressedState instanceof ArrayBuffer
+		);
+	}
+
+	function isLegacyNetworkedState(value: unknown): value is LegacyNetworkedState {
 		return (
 			typeof value === 'object' &&
 			value !== null &&
@@ -102,45 +138,67 @@
 		return stateDatabasePromise;
 	}
 
-	async function hasStoredState(): Promise<boolean> {
+	async function readStateRecord(key: string): Promise<unknown> {
 		const database = await openStateDatabase();
 		return new Promise((resolve, reject) => {
 			const request = database
 				.transaction(stateStoreName, 'readonly')
 				.objectStore(stateStoreName)
-				.getKey(stateKey);
-			request.onsuccess = () => resolve(request.result !== undefined);
-			request.onerror = () =>
-				reject(request.error ?? new Error('Could not check for a saved state.'));
-		});
-	}
-
-	async function readStoredState(): Promise<StoredState | undefined> {
-		const database = await openStateDatabase();
-		return new Promise((resolve, reject) => {
-			const request = database
-				.transaction(stateStoreName, 'readonly')
-				.objectStore(stateStoreName)
-				.get(stateKey);
-			request.onsuccess = () => {
-				if (request.result === undefined) {
-					resolve(undefined);
-				} else if (isStoredState(request.result)) {
-					resolve(request.result);
-				} else {
-					reject(new Error('The saved Alpine state has an unsupported format.'));
-				}
-			};
+				.get(key);
+			request.onsuccess = () => resolve(request.result);
 			request.onerror = () =>
 				reject(request.error ?? new Error('Could not read the saved state.'));
 		});
+	}
+
+	interface SnapshotLookup {
+		state?: ArrayBuffer;
+		hasCompatibleState: boolean;
+		hasIncompatibleState: boolean;
+	}
+
+	async function findSavedState(): Promise<SnapshotLookup> {
+		const current = await readStateRecord(stateKey);
+		if (isStoredState(current)) {
+			try {
+				return {
+					state: await decompressState(current.compressedState),
+					hasCompatibleState: true,
+					hasIncompatibleState: false,
+				};
+			} catch (error) {
+				console.error('The saved Alpine state could not be decompressed.', error);
+				return { hasCompatibleState: false, hasIncompatibleState: true };
+			}
+		}
+
+		const legacyNetworked = await readStateRecord(legacyNetworkedStateKey);
+		if (isLegacyNetworkedState(legacyNetworked)) {
+			try {
+				return {
+					state: await decompressState(legacyNetworked.compressedState),
+					hasCompatibleState: true,
+					hasIncompatibleState: current !== undefined,
+				};
+			} catch (error) {
+				console.error('The saved Alpine state could not be decompressed.', error);
+				return { hasCompatibleState: false, hasIncompatibleState: true };
+			}
+		}
+
+		return {
+			hasCompatibleState: false,
+			hasIncompatibleState: current !== undefined || legacyNetworked !== undefined,
+		};
 	}
 
 	async function writeStoredState(state: StoredState): Promise<void> {
 		const database = await openStateDatabase();
 		return new Promise((resolve, reject) => {
 			const transaction = database.transaction(stateStoreName, 'readwrite');
-			transaction.objectStore(stateStoreName).put(state, stateKey);
+			const store = transaction.objectStore(stateStoreName);
+			store.clear();
+			store.put(state, stateKey);
 			transaction.oncomplete = () => resolve();
 			transaction.onerror = () =>
 				reject(transaction.error ?? new Error('Could not write the saved state.'));
@@ -172,13 +230,14 @@
 	}
 
 	function updateStateButtons(): void {
-		if (!saveButton || !loadButton) {
+		if (!saveButton || !loadButton || !resetButton) {
 			return;
 		}
 
 		saveButton.disabled = !emulatorReady || stateOperationInProgress || !!storageError;
 		loadButton.disabled =
 			!emulatorReady || !hasSavedState || stateOperationInProgress || !!storageError;
+		resetButton.disabled = !emulatorReady || stateOperationInProgress;
 	}
 
 	async function saveEmulatorState(): Promise<void> {
@@ -194,8 +253,13 @@
 			const state = await emulator.save_state();
 			status.textContent = 'Compressing saved state...';
 			const compressedState = await compressState(state);
-			await writeStoredState({ version: 1, compressedState });
+			await writeStoredState({
+				version: 2,
+				configuration: stateConfiguration,
+				compressedState,
+			});
 			hasSavedState = true;
+			incompatibleSavedStateFound = false;
 			status.textContent = `State saved locally (${(compressedState.byteLength / 1024 / 1024).toFixed(1)} MB).`;
 		} catch (error) {
 			status.textContent = `Could not save Alpine state: ${errorMessage(error)}`;
@@ -207,7 +271,8 @@
 	}
 
 	async function loadEmulatorState(): Promise<void> {
-		if (!emulator || !status || !emulatorReady || stateOperationInProgress || storageError) {
+		const activeEmulator = emulator;
+		if (!activeEmulator || !status || !emulatorReady || stateOperationInProgress || storageError) {
 			return;
 		}
 
@@ -216,17 +281,28 @@
 		status.textContent = 'Loading saved Alpine state...';
 
 		try {
-			const savedState = await readStoredState();
-			if (!savedState) {
+			const savedState = await findSavedState();
+			if (!savedState.state) {
 				hasSavedState = false;
-				status.textContent = 'No saved Alpine state was found.';
+				incompatibleSavedStateFound = savedState.hasIncompatibleState;
+				status.textContent = savedState.hasIncompatibleState
+					? 'The saved state does not match this VM. Save a new state to replace it.'
+					: 'No saved Alpine state was found.';
 				return;
 			}
 
-			const state = await decompressState(savedState.compressedState);
-			await emulator.stop();
-			await emulator.restore_state(state);
-			await emulator.run();
+			hasSavedState = savedState.hasCompatibleState;
+			incompatibleSavedStateFound = savedState.hasIncompatibleState;
+			await activeEmulator.stop();
+			await activeEmulator.restore_state(savedState.state);
+			await activeEmulator.run();
+			try {
+				await installNetworkingScript(activeEmulator);
+			} catch (error) {
+				status.textContent = `Saved state loaded, but networking.sh could not be updated: ${errorMessage(error)}`;
+				console.error('Could not update networking.sh after loading state.', error);
+				return;
+			}
 			status.textContent = 'Saved Alpine state loaded.';
 		} catch (error) {
 			status.textContent = `Could not load Alpine state: ${errorMessage(error)}`;
@@ -237,25 +313,164 @@
 		}
 	}
 
+	let v86LoadPromise: Promise<void> | undefined;
+
 	function loadV86(): Promise<void> {
+		if (!v86LoadPromise) {
+			v86LoadPromise = new Promise((resolve, reject) => {
+				const script = document.createElement('script');
+				script.src = '/v86/build/libv86.js';
+				script.onload = () => resolve();
+				script.onerror = () => reject(new Error('Could not load the v86 runtime.'));
+				document.head.append(script);
+			});
+		}
+
+		return v86LoadPromise;
+	}
+
+	async function installNetworkingScript(instance: Emulator): Promise<void> {
+		await instance.create_file('/root/networking.sh', new TextEncoder().encode(networkingScript));
+	}
+
+	function createAlpineEmulator(initialState?: ArrayBuffer): Promise<void> {
+		if (!status || !screen || !window.V86) {
+			return Promise.reject(new Error('The Alpine emulator is unavailable.'));
+		}
+
 		return new Promise((resolve, reject) => {
-			const script = document.createElement('script');
-			script.src = '/v86/build/libv86.js';
-			script.onload = () => resolve();
-			script.onerror = () => reject(new Error('Could not load the v86 runtime.'));
-			document.head.append(script);
+			const options: EmulatorOptions = {
+				autostart: true,
+				bios: { url: '/v86/bios/seabios.bin' },
+				bzimage_initrd_from_filesystem: true,
+				cmdline:
+					'rw root=host9p rootfstype=9p rootflags=trans=virtio,cache=loose modules=virtio_pci tsc=reliable console=ttyS0,115200',
+				disable_mouse: true,
+				disable_speaker: true,
+				filesystem: {
+					baseurl: '/v86/images/alpine-rootfs-flat',
+					basefs: '/v86/images/alpine-fs.json',
+				},
+				memory_size: 512 * 1024 * 1024,
+				net_device: {
+					type: 'virtio',
+					relay_url: 'wss://relay.widgetry.org/',
+				},
+				serial_console: {
+					container: screen,
+					type: 'xtermjs',
+					xterm_lib: Terminal,
+				},
+				vga_bios: { url: '/v86/bios/vgabios.bin' },
+				wasm_path: '/v86/build/v86.wasm',
+			};
+			if (initialState) {
+				options.initial_state = { buffer: initialState };
+			}
+
+			const instance = new window.V86(options);
+			emulator = instance;
+			emulatorReady = false;
+			updateStateButtons();
+
+			let isReady = false;
+			let scriptWritten = false;
+			let chmodSent = false;
+			let serialOutputTail = '';
+
+			const maybeMakeScriptExecutable = () => {
+				if (scriptWritten && !chmodSent && serialOutputTail.includes('localhost:~#')) {
+					chmodSent = true;
+					instance.serial0_send('chmod +x /root/networking.sh\n');
+					instance.remove_listener('serial0-output-byte', onSerialOutput);
+				}
+			};
+			const onSerialOutput = (byte: number) => {
+				serialOutputTail = `${serialOutputTail}${String.fromCharCode(byte)}`.slice(-80);
+				maybeMakeScriptExecutable();
+			};
+			instance.add_listener('serial0-output-byte', onSerialOutput);
+
+			instance.add_listener('emulator-ready', () => {
+				const readyMessage = initialState
+					? 'Saved Alpine state restored.'
+					: incompatibleSavedStateFound
+						? 'Previous saved state is incompatible; started fresh.'
+						: 'Alpine Linux is running.';
+				const storageMessage = storageError
+					? ` State storage is unavailable: ${storageError}`
+					: '';
+
+				void installNetworkingScript(instance)
+					.then(() => {
+						scriptWritten = true;
+						maybeMakeScriptExecutable();
+						status.textContent = `${readyMessage} networking.sh updated.${storageMessage}`;
+					})
+					.catch((error: unknown) => {
+						status.textContent = `Alpine is running, but networking.sh could not be updated: ${errorMessage(error)}.${storageMessage}`;
+						console.error('Could not update networking.sh in the 9p filesystem.', error);
+					})
+					.finally(() => {
+						isReady = true;
+						emulatorReady = true;
+						updateStateButtons();
+						resolve();
+					});
+			});
+			instance.add_listener('download-error', ({ file_name }) => {
+				const message = `Failed to download ${file_name}.`;
+				status.textContent = message;
+				console.error(message);
+				if (!isReady) {
+					reject(new Error(message));
+				}
+			});
 		});
 	}
 
+	async function resetAlpine(): Promise<void> {
+		if (!emulator || !status || !emulatorReady || stateOperationInProgress) {
+			return;
+		}
+
+		stateOperationInProgress = true;
+		updateStateButtons();
+		status.textContent = 'Resetting Alpine to a fresh state...';
+
+		try {
+			const previousEmulator = emulator;
+			emulatorReady = false;
+			updateStateButtons();
+			await previousEmulator.stop();
+			await previousEmulator.destroy();
+			screen?.replaceChildren();
+			emulator = undefined;
+			await createAlpineEmulator();
+		} catch (error) {
+			status.textContent = `Could not reset Alpine: ${errorMessage(error)}`;
+			console.error('Could not reset Alpine.', error);
+		} finally {
+			stateOperationInProgress = false;
+			updateStateButtons();
+		}
+	}
+
 	async function startAlpine(): Promise<void> {
-		if (!status || !screen || !saveButton || !loadButton) {
+		if (!status || !screen || !saveButton || !loadButton || !resetButton) {
 			throw new Error('The Alpine terminal container is missing.');
 		}
 
 		saveButton.addEventListener('click', () => void saveEmulatorState());
 		loadButton.addEventListener('click', () => void loadEmulatorState());
+		resetButton.addEventListener('click', () => void resetAlpine());
+
+		let initialState: ArrayBuffer | undefined;
 		try {
-			hasSavedState = await hasStoredState();
+			const savedState = await findSavedState();
+			initialState = savedState.state;
+			hasSavedState = savedState.hasCompatibleState;
+			incompatibleSavedStateFound = savedState.hasIncompatibleState;
 		} catch (error) {
 			storageError = errorMessage(error);
 			console.error('Browser state storage is unavailable.', error);
@@ -282,44 +497,7 @@
 
 		await init();
 		await loadV86();
-
-		if (!window.V86) {
-			throw new Error('The v86 runtime did not expose its emulator constructor.');
-		}
-
-		emulator = new window.V86({
-			autostart: true,
-			bios: { url: '/v86/bios/seabios.bin' },
-			bzimage_initrd_from_filesystem: true,
-			cmdline:
-				'rw root=host9p rootfstype=9p rootflags=trans=virtio,cache=loose modules=virtio_pci tsc=reliable console=ttyS0,115200',
-			disable_mouse: true,
-			disable_speaker: true,
-			filesystem: {
-				baseurl: '/v86/images/alpine-rootfs-flat',
-				basefs: '/v86/images/alpine-fs.json',
-			},
-			memory_size: 512 * 1024 * 1024,
-			serial_console: {
-				container: screen,
-				type: 'xtermjs',
-				xterm_lib: Terminal,
-			},
-			vga_bios: { url: '/v86/bios/vgabios.bin' },
-			wasm_path: '/v86/build/v86.wasm',
-		});
-
-		emulator.add_listener('emulator-ready', () => {
-			emulatorReady = true;
-			updateStateButtons();
-			status.textContent = storageError
-				? `Alpine is running; state storage is unavailable: ${storageError}`
-				: 'Alpine Linux is running.';
-		});
-		emulator.add_listener('download-error', ({ file_name }) => {
-			status.textContent = `Failed to download ${file_name}.`;
-			console.error(`v86 failed to download ${file_name}.`);
-		});
+		await createAlpineEmulator(initialState);
 	}
 
 	void startAlpine().catch((error: unknown) => {
