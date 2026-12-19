@@ -41,7 +41,8 @@ navigation tabs; use its Back tab to return to the portfolio. It runs
 [copy.sh/v86](https://github.com/copy/v86) with
 [ghostty-web](https://github.com/coder/ghostty-web). The v86 runtime, BIOS, and
 Alpine filesystem assets are stored in `public/v86/` and must be included in
-static deployments.
+static deployments. The Save and Load tabs store a compressed snapshot in
+browser IndexedDB for that site; clearing the browser's site data removes it.
 
 ## Run locally
 

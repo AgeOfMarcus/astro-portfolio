@@ -91,6 +91,16 @@ a:hover {
 	background: var(--tab-active);
 }
 
+button.tab {
+	font: inherit;
+	cursor: pointer;
+}
+
+button.tab:disabled {
+	cursor: not-allowed;
+	opacity: 0.55;
+}
+
 .tab-icon {
 	font-size: 0.95em;
 }

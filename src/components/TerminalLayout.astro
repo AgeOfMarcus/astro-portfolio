@@ -10,6 +10,7 @@ interface Props {
 	infoHref?: string;
 	pages: CollectionEntry<'pages'>[];
 	showCommandPrompt?: boolean;
+	stateControls?: boolean;
 	title: string;
 }
 
@@ -20,6 +21,7 @@ const {
 	infoHref,
 	pages,
 	showCommandPrompt = true,
+	stateControls = false,
 	title,
 } = Astro.props;
 const sortedPages = [...pages].sort((a, b) => {
@@ -55,6 +57,28 @@ const sortedPages = [...pages].sort((a, b) => {
 								<span class="tab-icon" aria-hidden="true">ℹ️</span>
 								<span>info</span>
 							</a>
+						)}
+						{stateControls && (
+							<>
+								<button
+									aria-label="Save Alpine state"
+									class="tab"
+									disabled
+									id="save-alpine-state"
+									type="button"
+								>
+									Save
+								</button>
+								<button
+									aria-label="Load saved Alpine state"
+									class="tab"
+									disabled
+									id="load-alpine-state"
+									type="button"
+								>
+									Load
+								</button>
+							</>
 						)}
 					</>
 				) : (
