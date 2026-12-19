@@ -229,8 +229,49 @@ a:hover {
 	margin: 24px 0 0;
 }
 
-.waiting {
-	animation: terminal-blink 1s step-end infinite;
+.prompt-input {
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: 0;
+	color: inherit;
+	font: inherit;
+	background: transparent;
+	border: 0;
+	caret-color: #00e000;
+	outline: 0;
+}
+
+.terminal-content--emulator {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	padding: 12px;
+}
+
+.alpine-terminal {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.alpine-terminal-status {
+	flex: 0 0 auto;
+	margin: 0 0 8px;
+	color: var(--muted-color);
+	font-family: Consolas, "Courier New", monospace;
+	font-size: 0.85rem;
+}
+
+.alpine-terminal-screen {
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.alpine-terminal-screen > * {
+	width: 100%;
+	height: 100%;
 }
 
 @keyframes terminal-type {

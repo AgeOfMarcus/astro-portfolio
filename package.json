@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
-    "astro": "^7.5.1"
+    "astro": "^7.5.1",
+    "ghostty-web": "^0.4.0"
   }
 }

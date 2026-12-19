@@ -4,13 +4,22 @@ import '../styles/global.css';
 import Analytics from '@vercel/analytics/astro';
 
 interface Props {
+	backHref?: string;
 	currentPage: string;
 	description?: string;
 	pages: CollectionEntry<'pages'>[];
+	showCommandPrompt?: boolean;
 	title: string;
 }
 
-const { currentPage, description, pages, title } = Astro.props;
+const {
+	backHref,
+	currentPage,
+	description,
+	pages,
+	showCommandPrompt = true,
+	title,
+} = Astro.props;
 const sortedPages = [...pages].sort((a, b) => {
 	const orderDifference = (a.data.order ?? 100) - (b.data.order ?? 100);
 	return orderDifference || a.data.navLabel.localeCompare(b.data.navLabel);
@@ -33,29 +42,63 @@ const sortedPages = [...pages].sort((a, b) => {
 	<body>
 		<div class="terminal-window">
 			<nav class="tab-bar" aria-label="Pages">
-				{sortedPages.map((page) => {
-					const href = page.id === 'index' ? '/' : `/${page.id}/`;
-					const isActive = page.id === currentPage;
+				{backHref ? (
+					<a class="tab active" href={backHref}>
+						<span class="tab-icon" aria-hidden="true">←</span>
+						<span>Back</span>
+					</a>
+				) : (
+					sortedPages.map((page) => {
+						const href = page.id === 'index' ? '/' : `/${page.id}/`;
+						const isActive = page.id === currentPage;
 
-					return (
-						<a
-							aria-current={isActive ? 'page' : undefined}
-							class:list={['tab', { active: isActive }]}
-							href={href}
-						>
-							<span class="tab-icon" aria-hidden="true">{page.data.icon}</span>
-							<span>{page.data.navLabel}</span>
-						</a>
-					);
-				})}
+						return (
+							<a
+								aria-current={isActive ? 'page' : undefined}
+								class:list={['tab', { active: isActive }]}
+								href={href}
+							>
+								<span class="tab-icon" aria-hidden="true">{page.data.icon}</span>
+								<span>{page.data.navLabel}</span>
+							</a>
+						);
+					})
+				)}
 			</nav>
-			<main class="terminal-content">
+			<main class:list={['terminal-content', { 'terminal-content--emulator': !showCommandPrompt }]}>
 				<slot />
-				<div class="prompt current-prompt" aria-hidden="true">
-					<span class="prompt-symbol">❯</span>
-					<span class="waiting">_</span>
-				</div>
+				{showCommandPrompt && (
+					<form class="prompt current-prompt" id="command-prompt">
+						<label class="prompt-symbol" for="terminal-command" aria-hidden="true">❯</label>
+						<input
+							autocapitalize="off"
+							autocomplete="off"
+							autocorrect="off"
+							autofocus
+							class="prompt-input"
+							id="terminal-command"
+							name="command"
+							spellcheck="false"
+							type="text"
+							aria-label="Terminal command"
+						/>
+					</form>
+				)}
 			</main>
 		</div>
 	</body>
+	{showCommandPrompt && (
+		<script>
+			const form = document.querySelector<HTMLFormElement>('#command-prompt');
+			const input = document.querySelector<HTMLInputElement>('#terminal-command');
+
+			form?.addEventListener('submit', (event) => {
+				event.preventDefault();
+
+				if (input?.value.trim().toLowerCase() === 'help') {
+					window.location.assign('/help/');
+				}
+			});
+		</script>
+	)}
 </html>

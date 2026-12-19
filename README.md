@@ -33,6 +33,16 @@ Nested Markdown files become nested routes and their IDs are used in navigation.
 Static files referenced from Markdown belong in `public/` and use root-relative
 URLs such as `/images/project.png`.
 
+## Hidden terminal
+
+Type `help` and press Enter in the prompt at the bottom of a portfolio page to
+open the hidden Alpine Linux terminal. The `/help/` page is omitted from the
+navigation tabs; use its Back tab to return to the portfolio. It runs
+[copy.sh/v86](https://github.com/copy/v86) with
+[ghostty-web](https://github.com/coder/ghostty-web). The v86 runtime, BIOS, and
+Alpine filesystem assets are stored in `public/v86/` and must be included in
+static deployments.
+
 ## Run locally
 
 Run these commands from `new-astro/`:

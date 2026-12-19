@@ -1,0 +1,14 @@
+---
+import AlpineTerminal from '../components/AlpineTerminal.astro';
+import TerminalLayout from '../components/TerminalLayout.astro';
+---
+
+<TerminalLayout
+	backHref="/"
+	currentPage="help"
+	pages={[]}
+	showCommandPrompt={false}
+	title="Alpine Linux - marcusj.org"
+>
+	<AlpineTerminal />
+</TerminalLayout>

@@ -1,0 +1,109 @@
+<div class="alpine-terminal">
+	<p class="alpine-terminal-status" id="alpine-terminal-status" role="status">
+		Starting Alpine Linux...
+	</p>
+	<div class="alpine-terminal-screen" id="alpine-terminal-screen"></div>
+</div>
+
+<script>
+	import { init, Terminal } from 'ghostty-web';
+
+	interface Emulator {
+		add_listener(
+			event: 'emulator-ready',
+			listener: () => void,
+		): void;
+		add_listener(
+			event: 'download-error',
+			listener: (details: { file_name: string }) => void,
+		): void;
+	}
+
+	interface EmulatorOptions {
+		autostart: boolean;
+		bios: { url: string };
+		bzimage_initrd_from_filesystem: boolean;
+		cmdline: string;
+		disable_mouse: boolean;
+		disable_speaker: boolean;
+		filesystem: { basefs: string; baseurl: string };
+		memory_size: number;
+		serial_console: {
+			container: HTMLElement;
+			type: 'xtermjs';
+			xterm_lib: typeof Terminal;
+		};
+		vga_bios: { url: string };
+		wasm_path: string;
+	}
+
+	declare global {
+		interface Window {
+			V86?: new (options: EmulatorOptions) => Emulator;
+		}
+	}
+
+	const status = document.querySelector<HTMLParagraphElement>('#alpine-terminal-status');
+	const screen = document.querySelector<HTMLElement>('#alpine-terminal-screen');
+
+	function loadV86(): Promise<void> {
+		return new Promise((resolve, reject) => {
+			const script = document.createElement('script');
+			script.src = '/v86/build/libv86.js';
+			script.onload = () => resolve();
+			script.onerror = () => reject(new Error('Could not load the v86 runtime.'));
+			document.head.append(script);
+		});
+	}
+
+	async function startAlpine(): Promise<void> {
+		if (!status || !screen) {
+			throw new Error('The Alpine terminal container is missing.');
+		}
+
+		await init();
+		await loadV86();
+
+		if (!window.V86) {
+			throw new Error('The v86 runtime did not expose its emulator constructor.');
+		}
+
+		const emulator = new window.V86({
+			autostart: true,
+			bios: { url: '/v86/bios/seabios.bin' },
+			bzimage_initrd_from_filesystem: true,
+			cmdline:
+				'rw root=host9p rootfstype=9p rootflags=trans=virtio,cache=loose modules=virtio_pci tsc=reliable console=ttyS0,115200',
+			disable_mouse: true,
+			disable_speaker: true,
+			filesystem: {
+				baseurl: '/v86/images/alpine-rootfs-flat',
+				basefs: '/v86/images/alpine-fs.json',
+			},
+			memory_size: 512 * 1024 * 1024,
+			serial_console: {
+				container: screen,
+				type: 'xtermjs',
+				xterm_lib: Terminal,
+			},
+			vga_bios: { url: '/v86/bios/vgabios.bin' },
+			wasm_path: '/v86/build/v86.wasm',
+		});
+
+		emulator.add_listener('emulator-ready', () => {
+			status.textContent = 'Alpine Linux is running.';
+		});
+		emulator.add_listener('download-error', ({ file_name }) => {
+			status.textContent = `Failed to download ${file_name}.`;
+			console.error(`v86 failed to download ${file_name}.`);
+		});
+	}
+
+	void startAlpine().catch((error: unknown) => {
+		const message = error instanceof Error ? error.message : String(error);
+		if (status) {
+			status.textContent = `Unable to start Alpine Linux: ${message}`;
+		}
+		console.error('Unable to start Alpine Linux.', error);
+	});
+</script>
