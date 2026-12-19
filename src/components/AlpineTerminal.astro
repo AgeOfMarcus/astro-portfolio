@@ -197,6 +197,12 @@
 		await prompt;
 	}
 
+	async function sendShellCommand(instance: Emulator, command: string): Promise<string> {
+		const prompt = waitForShellPrompt(instance);
+		instance.serial0_send(`${command}\r`);
+		return prompt;
+	}
+
 	async function refreshSavedTerminal(instance: Emulator): Promise<void> {
 		ghosttyTerminal?.reset();
 		await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
@@ -208,9 +214,13 @@
 			'result=$?',
 			`printf '\\n__NETWORK_SCRIPT_EXIT_%s__\\n' "$result"`,
 		].join('; ');
-		const commandResult = waitForShellPrompt(instance);
-		instance.serial0_send(`${updateCommand}\r`);
-		const commandOutput = await commandResult;
+		await sendShellCommand(instance, 'stty -echo');
+		let commandOutput: string;
+		try {
+			commandOutput = await sendShellCommand(instance, updateCommand);
+		} finally {
+			await sendShellCommand(instance, 'stty echo');
+		}
 		if (!commandOutputValue(commandOutput).includes('__NETWORK_SCRIPT_EXIT_0__')) {
 			throw new Error('The guest shell could not update networking.sh.');
 		}
