@@ -87,6 +87,8 @@
 	const networkingScript = [
 		'#!/bin/sh',
 		'hwclock -s',
+		'ip link set dev eth0 down 2>/dev/null || true',
+		'modprobe -r virtio_net 2>/dev/null || true',
 		'modprobe virtio_net && ip link set dev eth0 up && udhcpc -q -i eth0',
 		'',
 	].join('\n');

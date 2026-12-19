@@ -46,9 +46,9 @@ Save replaces all older snapshots, while Reset starts fresh without changing
 the saved snapshot. Snapshots are compressed in browser IndexedDB for that
 site; clearing the browser's site data removes them. On fresh boots, the VM
 updates `/root/networking.sh` through v86's filesystem API; restored snapshots
-rewrite it through the guest shell. The script loads the VirtIO driver, brings
-`eth0` up, and requests a DHCP lease. Run it with `sh /root/networking.sh` or
-make it executable with `chmod +x /root/networking.sh`.
+rewrite it through the guest shell. The script reloads the VirtIO driver,
+brings `eth0` up, and requests a DHCP lease. Run it with `sh /root/networking.sh`
+or make it executable with `chmod +x /root/networking.sh`.
 The VM uses v86's public WebSocket relay for networking; avoid entering
 sensitive credentials in the guest.
 
