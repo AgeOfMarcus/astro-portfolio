@@ -283,18 +283,13 @@ button.tab:disabled {
 	min-height: 0;
 	overflow-x: hidden;
 	overflow-y: auto;
-	overscroll-behavior-y: contain;
+	overscroll-behavior-y: none;
 	-webkit-overflow-scrolling: touch;
+	touch-action: none;
 }
 
 .alpine-terminal-screen textarea {
 	caret-color: transparent;
-}
-
-@media (pointer: coarse) {
-	.alpine-terminal-screen canvas {
-		touch-action: none;
-	}
 }
 
 @keyframes terminal-type {

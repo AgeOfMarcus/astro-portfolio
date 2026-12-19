@@ -606,7 +606,7 @@
 				const deltaY = touch.clientY - touchStartY;
 				const lineHeight = cellHeight ?? 16;
 				const lines = Math.max(1, Math.round(Math.abs(deltaY) / lineHeight));
-				ghosttyTerminal.scrollLines(deltaY > 0 ? lines : -lines);
+				ghosttyTerminal.scrollLines(deltaY > 0 ? -lines : lines);
 				touchStartY = undefined;
 				touchMoved = false;
 			},
