@@ -14,9 +14,6 @@
 		constructor(options?: ConstructorParameters<typeof Terminal>[0]) {
 			super(options);
 			ghosttyTerminal = this;
-			this.onData(() => {
-				shellPromptVisible = false;
-			});
 		}
 	}
 
@@ -44,7 +41,6 @@
 		version: 2;
 		configuration: 'alpine-virtio-relay-v1';
 		compressedState: ArrayBuffer;
-		promptVisible?: boolean;
 	}
 
 	interface LegacyNetworkedState {
@@ -166,19 +162,65 @@
 
 	interface SnapshotLookup {
 		state?: ArrayBuffer;
-		promptVisible?: boolean;
 		hasCompatibleState: boolean;
 		hasIncompatibleState: boolean;
 	}
 
-	let shellPromptVisible = false;
+	function waitForShellPrompt(instance: Emulator): Promise<string> {
+		return new Promise((resolve, reject) => {
+			let output = '';
+			const cleanup = () => {
+				window.clearTimeout(timeout);
+				instance.remove_listener('serial0-output-byte', onOutput);
+			};
+			const onOutput = (byte: number) => {
+				output = `${output}${String.fromCharCode(byte)}`.slice(-512);
+				const visibleOutput = output
+					.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+					.replace(/\r/g, '');
+				if (/localhost:~#\s*$/.test(visibleOutput)) {
+					cleanup();
+					resolve(output);
+				}
+			};
+			const timeout = window.setTimeout(() => {
+				cleanup();
+				reject(new Error('Timed out waiting for the Alpine shell prompt.'));
+			}, 10_000);
+			instance.add_listener('serial0-output-byte', onOutput);
+		});
+	}
 
-	function renderSavedTerminal(promptVisible: boolean): void {
+	async function sendEnterAndWaitForPrompt(instance: Emulator): Promise<void> {
+		const prompt = waitForShellPrompt(instance);
+		instance.serial0_send('\r');
+		await prompt;
+	}
+
+	async function refreshSavedTerminal(instance: Emulator): Promise<void> {
 		ghosttyTerminal?.reset();
-		shellPromptVisible = promptVisible;
-		if (promptVisible) {
-			ghosttyTerminal?.write('localhost:~# ');
+		await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+		await sendEnterAndWaitForPrompt(instance);
+
+		const encodedScript = btoa(networkingScript);
+		const updateCommand = [
+			`printf '%s' '${encodedScript}' | base64 -d > /root/networking.sh && chmod +x /root/networking.sh`,
+			'result=$?',
+			`printf '\\n__NETWORK_SCRIPT_EXIT_%s__\\n' "$result"`,
+		].join('; ');
+		const commandResult = waitForShellPrompt(instance);
+		instance.serial0_send(`${updateCommand}\r`);
+		const commandOutput = await commandResult;
+		if (!commandOutputValue(commandOutput).includes('__NETWORK_SCRIPT_EXIT_0__')) {
+			throw new Error('The guest shell could not update networking.sh.');
 		}
+
+		ghosttyTerminal?.reset();
+		await sendEnterAndWaitForPrompt(instance);
+	}
+
+	function commandOutputValue(output: string): string {
+		return output.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '');
 	}
 
 	async function findSavedState(): Promise<SnapshotLookup> {
@@ -187,7 +229,6 @@
 			try {
 				return {
 					state: await decompressState(current.compressedState),
-					promptVisible: current.promptVisible !== false,
 					hasCompatibleState: true,
 					hasIncompatibleState: false,
 				};
@@ -202,7 +243,6 @@
 			try {
 				return {
 					state: await decompressState(legacyNetworked.compressedState),
-					promptVisible: true,
 					hasCompatibleState: true,
 					hasIncompatibleState: current !== undefined,
 				};
@@ -283,7 +323,6 @@
 				version: 2,
 				configuration: stateConfiguration,
 				compressedState,
-				promptVisible: shellPromptVisible,
 			});
 			hasSavedState = true;
 			incompatibleSavedStateFound = false;
@@ -306,6 +345,7 @@
 		stateOperationInProgress = true;
 		updateStateButtons();
 		status.textContent = 'Loading saved Alpine state...';
+		let stateRestored = false;
 
 		try {
 			const savedState = await findSavedState();
@@ -323,17 +363,13 @@
 			await activeEmulator.stop();
 			await activeEmulator.restore_state(savedState.state);
 			await activeEmulator.run();
-			try {
-				await installNetworkingScript(activeEmulator);
-			} catch (error) {
-				status.textContent = `Saved state loaded, but networking.sh could not be updated: ${errorMessage(error)}`;
-				console.error('Could not update networking.sh after loading state.', error);
-				return;
-			}
-			renderSavedTerminal(savedState.promptVisible !== false);
-			status.textContent = 'Saved Alpine state loaded.';
+			stateRestored = true;
+			await refreshSavedTerminal(activeEmulator);
+			status.textContent = 'Saved Alpine state loaded; networking.sh updated.';
 		} catch (error) {
-			status.textContent = `Could not load Alpine state: ${errorMessage(error)}`;
+			status.textContent = stateRestored
+				? `Saved state loaded, but terminal refresh failed: ${errorMessage(error)}`
+				: `Could not load Alpine state: ${errorMessage(error)}`;
 			console.error('Could not load Alpine state.', error);
 		} finally {
 			stateOperationInProgress = false;
@@ -361,10 +397,7 @@
 		await instance.create_file('/root/networking.sh', new TextEncoder().encode(networkingScript));
 	}
 
-	function createAlpineEmulator(
-		initialState?: ArrayBuffer,
-		promptVisible = true,
-	): Promise<void> {
+	function createAlpineEmulator(initialState?: ArrayBuffer): Promise<void> {
 		if (!status || !screen || !window.V86) {
 			return Promise.reject(new Error('The Alpine emulator is unavailable.'));
 		}
@@ -418,42 +451,47 @@
 			};
 			const onSerialOutput = (byte: number) => {
 				serialOutputTail = `${serialOutputTail}${String.fromCharCode(byte)}`.slice(-80);
-				shellPromptVisible = /localhost:~# ?$/.test(
-					serialOutputTail.replace(/\r/g, ''),
-				);
 				maybeMakeScriptExecutable();
 			};
 			instance.add_listener('serial0-output-byte', onSerialOutput);
 
 			instance.add_listener('emulator-ready', () => {
-				const readyMessage = initialState
-					? 'Saved Alpine state restored.'
-					: incompatibleSavedStateFound
-						? 'Previous saved state is incompatible; started fresh.'
-						: 'Alpine Linux is running.';
+				const readyMessage = incompatibleSavedStateFound
+					? 'Previous saved state is incompatible; started fresh.'
+					: 'Alpine Linux is running.';
 				const storageMessage = storageError
 					? ` State storage is unavailable: ${storageError}`
 					: '';
 
-				void installNetworkingScript(instance)
-					.then(() => {
-						scriptWritten = true;
-						maybeMakeScriptExecutable();
-						if (initialState) {
-							renderSavedTerminal(promptVisible);
-						}
-						status.textContent = `${readyMessage} networking.sh updated.${storageMessage}`;
-					})
-					.catch((error: unknown) => {
-						status.textContent = `Alpine is running, but networking.sh could not be updated: ${errorMessage(error)}.${storageMessage}`;
-						console.error('Could not update networking.sh in the 9p filesystem.', error);
-					})
-					.finally(() => {
-						isReady = true;
-						emulatorReady = true;
-						updateStateButtons();
-						resolve();
-					});
+				const finishReady = () => {
+					isReady = true;
+					emulatorReady = true;
+					updateStateButtons();
+					resolve();
+				};
+				if (initialState) {
+					void refreshSavedTerminal(instance)
+						.then(() => {
+							status.textContent = `Saved Alpine state restored; networking.sh updated.${storageMessage}`;
+						})
+						.catch((error: unknown) => {
+							status.textContent = `Saved state restored, but terminal refresh failed: ${errorMessage(error)}.${storageMessage}`;
+							console.error('Could not refresh the restored Alpine terminal.', error);
+						})
+						.finally(finishReady);
+				} else {
+					void installNetworkingScript(instance)
+						.then(() => {
+							scriptWritten = true;
+							maybeMakeScriptExecutable();
+							status.textContent = `${readyMessage} networking.sh updated.${storageMessage}`;
+						})
+						.catch((error: unknown) => {
+							status.textContent = `Alpine is running, but networking.sh could not be updated: ${errorMessage(error)}.${storageMessage}`;
+							console.error('Could not update networking.sh in the 9p filesystem.', error);
+						})
+						.finally(finishReady);
+				}
 			});
 			instance.add_listener('download-error', ({ file_name }) => {
 				const message = `Failed to download ${file_name}.`;
@@ -503,11 +541,9 @@
 		resetButton.addEventListener('click', () => void resetAlpine());
 
 		let initialState: ArrayBuffer | undefined;
-		let initialPromptVisible = true;
 		try {
 			const savedState = await findSavedState();
 			initialState = savedState.state;
-			initialPromptVisible = savedState.promptVisible !== false;
 			hasSavedState = savedState.hasCompatibleState;
 			incompatibleSavedStateFound = savedState.hasIncompatibleState;
 		} catch (error) {
@@ -566,7 +602,7 @@
 
 		await init();
 		await loadV86();
-		await createAlpineEmulator(initialState, initialPromptVisible);
+		await createAlpineEmulator(initialState);
 		requestAnimationFrame(fitTerminalToScreen);
 	}
 

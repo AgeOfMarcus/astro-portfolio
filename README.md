@@ -44,10 +44,11 @@ Alpine filesystem assets are stored in `public/v86/` and must be included in
 static deployments. The VM restores a compatible saved snapshot automatically.
 Save replaces all older snapshots, while Reset starts fresh without changing
 the saved snapshot. Snapshots are compressed in browser IndexedDB for that
-site; clearing the browser's site data removes them. The VM updates
-`/root/networking.sh` at startup to load the VirtIO driver and request a DHCP
-lease and attempts to make it executable; run it with `sh /root/networking.sh`
-or make it executable with `chmod +x /root/networking.sh`.
+site; clearing the browser's site data removes them. On fresh boots, the VM
+updates `/root/networking.sh` through v86's filesystem API; restored snapshots
+rewrite it through the guest shell. The script loads the VirtIO driver and
+requests a DHCP lease. Run it with `sh /root/networking.sh` or make it
+executable with `chmod +x /root/networking.sh`.
 The VM uses v86's public WebSocket relay for networking; avoid entering
 sensitive credentials in the guest.
 
