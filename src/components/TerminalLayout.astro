@@ -84,7 +84,6 @@ const sortedPages = [...pages].sort((a, b) => {
 							autocapitalize="off"
 							autocomplete="off"
 							autocorrect="off"
-							autofocus
 							class="prompt-input"
 							id="terminal-command"
 							name="command"
@@ -109,6 +108,8 @@ const sortedPages = [...pages].sort((a, b) => {
 					window.location.assign('/help/');
 				}
 			});
+
+			input?.focus({ preventScroll: true });
 		</script>
 	)}
 </html>
