@@ -8,6 +8,15 @@
 <script>
 	import { init, Terminal } from 'ghostty-web';
 
+	let ghosttyTerminal: Terminal | undefined;
+
+	class EmulatorTerminal extends Terminal {
+		constructor(options?: ConstructorParameters<typeof Terminal>[0]) {
+			super(options);
+			ghosttyTerminal = this;
+		}
+	}
+
 	interface Emulator {
 		add_listener(
 			event: 'emulator-ready',
@@ -359,7 +368,7 @@
 				serial_console: {
 					container: screen,
 					type: 'xtermjs',
-					xterm_lib: Terminal,
+					xterm_lib: EmulatorTerminal,
 				},
 				vga_bios: { url: '/v86/bios/vgabios.bin' },
 				wasm_path: '/v86/build/v86.wasm',
@@ -492,12 +501,43 @@
 				screen.scrollTop = screen.scrollHeight;
 			}
 		};
-		new ResizeObserver(scrollToBottom).observe(screen);
+		let cellWidth: number | undefined;
+		let cellHeight: number | undefined;
+		const fitTerminalToScreen = () => {
+			const terminal = ghosttyTerminal;
+			if (!terminal || !screen.clientWidth || !screen.clientHeight) {
+				return;
+			}
+
+			if (cellWidth === undefined || cellHeight === undefined) {
+				const canvas = screen.querySelector('canvas');
+				if (!canvas || !terminal.cols || !terminal.rows) {
+					return;
+				}
+				cellWidth = canvas.getBoundingClientRect().width / terminal.cols;
+				cellHeight = canvas.getBoundingClientRect().height / terminal.rows;
+			}
+
+			if (!cellWidth || !cellHeight) {
+				return;
+			}
+
+			const cols = Math.max(1, Math.floor(screen.clientWidth / cellWidth));
+			const rows = Math.max(1, Math.floor(screen.clientHeight / cellHeight));
+			if (terminal.cols !== cols || terminal.rows !== rows) {
+				terminal.resize(cols, rows);
+			}
+		};
+		new ResizeObserver(() => {
+			fitTerminalToScreen();
+			scrollToBottom();
+		}).observe(screen);
 		new MutationObserver(scrollToBottom).observe(screen, { childList: true });
 
 		await init();
 		await loadV86();
 		await createAlpineEmulator(initialState);
+		requestAnimationFrame(fitTerminalToScreen);
 	}
 
 	void startAlpine().catch((error: unknown) => {
