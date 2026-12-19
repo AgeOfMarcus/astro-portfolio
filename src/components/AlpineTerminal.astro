@@ -14,6 +14,9 @@
 		constructor(options?: ConstructorParameters<typeof Terminal>[0]) {
 			super(options);
 			ghosttyTerminal = this;
+			this.onData(() => {
+				shellPromptVisible = false;
+			});
 		}
 	}
 
@@ -41,6 +44,7 @@
 		version: 2;
 		configuration: 'alpine-virtio-relay-v1';
 		compressedState: ArrayBuffer;
+		promptVisible?: boolean;
 	}
 
 	interface LegacyNetworkedState {
@@ -162,8 +166,19 @@
 
 	interface SnapshotLookup {
 		state?: ArrayBuffer;
+		promptVisible?: boolean;
 		hasCompatibleState: boolean;
 		hasIncompatibleState: boolean;
+	}
+
+	let shellPromptVisible = false;
+
+	function renderSavedTerminal(promptVisible: boolean): void {
+		ghosttyTerminal?.reset();
+		shellPromptVisible = promptVisible;
+		if (promptVisible) {
+			ghosttyTerminal?.write('localhost:~# ');
+		}
 	}
 
 	async function findSavedState(): Promise<SnapshotLookup> {
@@ -172,6 +187,7 @@
 			try {
 				return {
 					state: await decompressState(current.compressedState),
+					promptVisible: current.promptVisible !== false,
 					hasCompatibleState: true,
 					hasIncompatibleState: false,
 				};
@@ -186,6 +202,7 @@
 			try {
 				return {
 					state: await decompressState(legacyNetworked.compressedState),
+					promptVisible: true,
 					hasCompatibleState: true,
 					hasIncompatibleState: current !== undefined,
 				};
@@ -266,6 +283,7 @@
 				version: 2,
 				configuration: stateConfiguration,
 				compressedState,
+				promptVisible: shellPromptVisible,
 			});
 			hasSavedState = true;
 			incompatibleSavedStateFound = false;
@@ -312,6 +330,7 @@
 				console.error('Could not update networking.sh after loading state.', error);
 				return;
 			}
+			renderSavedTerminal(savedState.promptVisible !== false);
 			status.textContent = 'Saved Alpine state loaded.';
 		} catch (error) {
 			status.textContent = `Could not load Alpine state: ${errorMessage(error)}`;
@@ -342,7 +361,10 @@
 		await instance.create_file('/root/networking.sh', new TextEncoder().encode(networkingScript));
 	}
 
-	function createAlpineEmulator(initialState?: ArrayBuffer): Promise<void> {
+	function createAlpineEmulator(
+		initialState?: ArrayBuffer,
+		promptVisible = true,
+	): Promise<void> {
 		if (!status || !screen || !window.V86) {
 			return Promise.reject(new Error('The Alpine emulator is unavailable.'));
 		}
@@ -396,6 +418,9 @@
 			};
 			const onSerialOutput = (byte: number) => {
 				serialOutputTail = `${serialOutputTail}${String.fromCharCode(byte)}`.slice(-80);
+				shellPromptVisible = /localhost:~# ?$/.test(
+					serialOutputTail.replace(/\r/g, ''),
+				);
 				maybeMakeScriptExecutable();
 			};
 			instance.add_listener('serial0-output-byte', onSerialOutput);
@@ -414,6 +439,9 @@
 					.then(() => {
 						scriptWritten = true;
 						maybeMakeScriptExecutable();
+						if (initialState) {
+							renderSavedTerminal(promptVisible);
+						}
 						status.textContent = `${readyMessage} networking.sh updated.${storageMessage}`;
 					})
 					.catch((error: unknown) => {
@@ -475,9 +503,11 @@
 		resetButton.addEventListener('click', () => void resetAlpine());
 
 		let initialState: ArrayBuffer | undefined;
+		let initialPromptVisible = true;
 		try {
 			const savedState = await findSavedState();
 			initialState = savedState.state;
+			initialPromptVisible = savedState.promptVisible !== false;
 			hasSavedState = savedState.hasCompatibleState;
 			incompatibleSavedStateFound = savedState.hasIncompatibleState;
 		} catch (error) {
@@ -536,7 +566,7 @@
 
 		await init();
 		await loadV86();
-		await createAlpineEmulator(initialState);
+		await createAlpineEmulator(initialState, initialPromptVisible);
 		requestAnimationFrame(fitTerminalToScreen);
 	}
 
