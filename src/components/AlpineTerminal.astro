@@ -61,6 +61,24 @@
 			throw new Error('The Alpine terminal container is missing.');
 		}
 
+		let followTerminalBottom = true;
+		screen.addEventListener(
+			'scroll',
+			() => {
+				followTerminalBottom =
+					screen.scrollHeight - screen.scrollTop - screen.clientHeight <= 2;
+			},
+			{ passive: true },
+		);
+
+		const scrollToBottom = () => {
+			if (followTerminalBottom) {
+				screen.scrollTop = screen.scrollHeight;
+			}
+		};
+		new ResizeObserver(scrollToBottom).observe(screen);
+		new MutationObserver(scrollToBottom).observe(screen, { childList: true });
+
 		await init();
 		await loadV86();
 

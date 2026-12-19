@@ -265,13 +265,21 @@ a:hover {
 
 .alpine-terminal-screen {
 	flex: 1;
+	position: relative;
 	min-height: 0;
-	overflow: hidden;
+	overflow-x: hidden;
+	overflow-y: auto;
+	overscroll-behavior-y: contain;
+	-webkit-overflow-scrolling: touch;
 }
 
 .alpine-terminal-screen > * {
 	width: 100%;
 	height: 100%;
+}
+
+.alpine-terminal-screen textarea {
+	caret-color: transparent;
 }
 
 @keyframes terminal-type {
