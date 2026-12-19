@@ -569,6 +569,57 @@
 			},
 			{ passive: true },
 		);
+		let touchStartY: number | undefined;
+		let touchMoved = false;
+		screen.addEventListener(
+			'touchstart',
+			(event: TouchEvent) => {
+				if (event.touches.length === 1) {
+					touchStartY = event.touches[0].clientY;
+					touchMoved = false;
+				}
+			},
+			{ passive: true },
+		);
+		screen.addEventListener(
+			'touchmove',
+			(event: TouchEvent) => {
+				if (touchStartY !== undefined && event.touches.length === 1) {
+					const deltaY = event.touches[0].clientY - touchStartY;
+					if (Math.abs(deltaY) > 8) {
+						touchMoved = true;
+						event.preventDefault();
+					}
+				}
+			},
+			{ passive: false },
+		);
+		screen.addEventListener(
+			'touchend',
+			(event: TouchEvent) => {
+				if (touchStartY === undefined || !touchMoved || !ghosttyTerminal) {
+					touchStartY = undefined;
+					return;
+				}
+
+				const touch = event.changedTouches[0];
+				const deltaY = touch.clientY - touchStartY;
+				const lineHeight = cellHeight ?? 16;
+				const lines = Math.max(1, Math.round(Math.abs(deltaY) / lineHeight));
+				ghosttyTerminal.scrollLines(deltaY > 0 ? lines : -lines);
+				touchStartY = undefined;
+				touchMoved = false;
+			},
+			{ passive: true },
+		);
+		screen.addEventListener(
+			'touchcancel',
+			() => {
+				touchStartY = undefined;
+				touchMoved = false;
+			},
+			{ passive: true },
+		);
 
 		const scrollToBottom = () => {
 			if (followTerminalBottom) {

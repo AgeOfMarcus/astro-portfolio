@@ -291,6 +291,12 @@ button.tab:disabled {
 	caret-color: transparent;
 }
 
+@media (pointer: coarse) {
+	.alpine-terminal-screen canvas {
+		touch-action: none;
+	}
+}
+
 @keyframes terminal-type {
 	to {
 		width: var(--command-width);
